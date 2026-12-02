@@ -113,4 +113,26 @@ public class FileController {
             return ResponseEntity.status(404).body(null);
         }
     }
+
+    // 4. Lire le contenu texte d'un fichier .txt pour l'afficher dans la galerie
+    @GetMapping("/files/{filename:.+}/content")
+    public ResponseEntity<String> getTextContent(@PathVariable String filename) {
+        try {
+            Path baseDir = this.rootLocation.toAbsolutePath().normalize();
+            Path file = baseDir.resolve(filename).normalize();
+
+            if (!file.startsWith(baseDir) || !Files.exists(file) || !Files.isReadable(file)) {
+                return ResponseEntity.status(404).body("Fichier introuvable.");
+            }
+
+            if (!filename.toLowerCase().endsWith(".txt")) {
+                return ResponseEntity.badRequest().body("Ce fichier n'est pas un fichier texte.");
+            }
+
+            String content = Files.readString(file, StandardCharsets.UTF_8);
+            return ResponseEntity.ok(content);
+        } catch (IOException e) {
+            return ResponseEntity.status(500).body("Erreur de lecture : " + e.getMessage());
+        }
+    }
 }

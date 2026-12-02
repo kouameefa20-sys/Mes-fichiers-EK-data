@@ -19,28 +19,71 @@
         </nav>
     </header>
 
-    <!-- Grille des Fichiers -->
-    <main class="w-full max-w-4xl bg-slate-800 rounded-2xl shadow-2xl p-6 border border-slate-700 mb-6">
-        <h2 class="text-lg font-semibold mb-4 text-slate-200 border-b border-slate-700 pb-2">Fichiers stockés sur le serveur</h2>
+    <!-- Contenu Principal -->
+    <main class="w-full max-w-4xl bg-slate-800 rounded-2xl shadow-2xl p-6 border border-slate-700 mb-6 space-y-8">
         
-        <div id="fileGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-            <p class="text-sm text-slate-500 italic col-span-full text-center py-8">Chargement de la galerie...</p>
-        </div>
+        <!-- Bloc dédié : Dernières notes texte -->
+        <section id="notesSection" class="hidden">
+            <h2 class="text-lg font-semibold mb-4 text-cyan-300 border-b border-slate-700 pb-2">✍️ Dernières notes texte</h2>
+            <div id="notesList" class="space-y-3"></div>
+        </section>
+
+        <!-- Grille des Fichiers -->
+        <section>
+            <h2 class="text-lg font-semibold mb-4 text-slate-200 border-b border-slate-700 pb-2">Fichiers stockés sur le serveur</h2>
+            
+            <div id="fileGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                <p class="text-sm text-slate-500 italic col-span-full text-center py-8">Chargement de la galerie...</p>
+            </div>
+        </section>
+
     </main>
 
     <footer class="text-xs text-slate-500 py-4">&copy; 2026 - mes ficher EK data</footer>
 
     <script>
+        function escapeHtml(text) {
+            return text
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function copyNoteText(encodedName, btnElement) {
+            const filename = decodeURIComponent(encodedName);
+            const preElement = document.getElementById("note-" + CSS.escape(filename));
+            if (!preElement) return;
+
+            navigator.clipboard.writeText(preElement.textContent).then(() => {
+                const originalText = btnElement.textContent;
+                btnElement.textContent = "Copié !";
+                setTimeout(() => {
+                    btnElement.textContent = originalText;
+                }, 1500);
+            });
+        }
+
         // Fonction pour déterminer le type d'aperçu selon l'extension
         function getFilePreview(filename) {
-            let ext = filename.split('.').pop().toLowerCase();
+            let ext = filename.includes('.') ? filename.split('.').pop().toLowerCase() : '';
             let fileUrl = `/api/files/${encodeURIComponent(filename)}`;
+
+            // 0. Si c'est un fichier texte (.txt) -> Zone de lecture directe
+            if (ext === 'txt') {
+                return `
+                    <div id="preview-txt-${escapeHtml(filename)}" class="h-32 w-full bg-slate-950 rounded-lg p-2.5 border border-cyan-500/30 mb-3 overflow-y-auto text-left">
+                        <p class="text-xs text-slate-400 italic">Chargement du texte...</p>
+                    </div>
+                `;
+            }
 
             // 1. Si c'est une image -> Vrai aperçu miniature
             if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
                 return `
                     <div class="h-32 w-full bg-slate-950 rounded-lg overflow-hidden flex items-center justify-center border border-slate-700 mb-3">
-                        <img src="${fileUrl}" class="object-cover h-full w-full" alt="${filename}">
+                        <img src="${fileUrl}" class="object-cover h-full w-full" alt="${escapeHtml(filename)}">
                     </div>
                 `;
             }
@@ -57,7 +100,7 @@
 
             // 3. Autres types (PDF, Code, Archives, Audio, etc.)
             let badgeColor = "text-cyan-400 border-cyan-500/30 bg-cyan-500/10";
-            let label = ext.toUpperCase();
+            let label = ext ? ext.toUpperCase() : "FICHIER";
 
             if (ext === 'pdf') { badgeColor = "text-red-400 border-red-500/30 bg-red-500/10"; label = "PDF"; }
             else if (['zip', 'rar', '7z', 'tar'].includes(ext)) { badgeColor = "text-amber-400 border-amber-500/30 bg-amber-500/10"; label = "ARCHIVE"; }
@@ -69,6 +112,54 @@
                     <span class="px-3 py-1 rounded-full text-xs font-black border ${badgeColor}">${label}</span>
                 </div>
             `;
+        }
+
+        async function loadTxtPreviews(files) {
+            const txtFiles = files.filter(f => f.toLowerCase().endsWith('.txt')).reverse();
+            const notesSection = document.getElementById('notesSection');
+            const notesList = document.getElementById('notesList');
+
+            if (txtFiles.length > 0) {
+                notesSection.classList.remove('hidden');
+                notesList.innerHTML = '';
+            } else {
+                notesSection.classList.add('hidden');
+                return;
+            }
+
+            for (const file of txtFiles) {
+                const encoded = encodeURIComponent(file);
+                const box = document.getElementById("preview-txt-" + file);
+
+                try {
+                    const res = await fetch(`/api/files/${encoded}/content`);
+                    const textContent = res.ok ? await res.text() : "Erreur de lecture.";
+
+                    // 1. Mise à jour de l'aperçu dans la grille
+                    if (box) {
+                        box.innerHTML = `<pre id="note-${escapeHtml(file)}" class="text-sm text-cyan-100 whitespace-pre-wrap break-words font-sans">${escapeHtml(textContent)}</pre>`;
+                    }
+
+                    // 2. Ajout dans le bloc dédié en haut de page
+                    const noteCard = document.createElement('div');
+                    noteCard.className = "bg-slate-900/90 border border-cyan-500/30 rounded-xl p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3";
+                    noteCard.innerHTML = `
+                        <div class="flex-1 min-w-0">
+                            <p class="text-xs text-slate-400 mb-1">${escapeHtml(file)}</p>
+                            <pre class="text-sm text-slate-100 whitespace-pre-wrap break-words font-sans">${escapeHtml(textContent)}</pre>
+                        </div>
+                        <div class="flex gap-2 shrink-0">
+                            <button type="button" onclick="copyNoteText('${encoded}', this)" class="bg-cyan-500/15 hover:bg-cyan-500 hover:text-slate-950 text-cyan-300 text-xs font-bold px-3 py-1.5 rounded-lg border border-cyan-500/30 transition cursor-pointer">Copier</button>
+                            <a href="/api/files/${encoded}" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-3 py-1.5 rounded-lg transition" download>Télécharger</a>
+                        </div>
+                    `;
+                    notesList.appendChild(noteCard);
+                } catch {
+                    if (box) {
+                        box.innerHTML = `<p class="text-xs text-rose-400">Impossible de charger le texte.</p>`;
+                    }
+                }
+            }
         }
 
         async function fetchGallery() {
@@ -84,18 +175,29 @@
                 }
 
                 files.forEach(file => {
+                    let isTxt = file.toLowerCase().endsWith('.txt');
+                    let encoded = encodeURIComponent(file);
                     let card = document.createElement('div');
                     card.className = "bg-slate-900/80 p-4 rounded-xl border border-slate-700/60 flex flex-col justify-between hover:border-cyan-500/50 transition shadow-md";
                     
+                    let actionButtons = isTxt
+                        ? `<div class="flex gap-2">
+                               <button type="button" onclick="copyNoteText('${encoded}', this)" class="flex-1 text-center bg-cyan-500/15 hover:bg-cyan-500 hover:text-slate-950 text-cyan-300 text-xs font-bold py-2 rounded-lg border border-cyan-500/30 transition cursor-pointer">Copier</button>
+                               <a href="/api/files/${encoded}" class="flex-1 text-center bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold py-2 rounded-lg transition" download>Télécharger</a>
+                           </div>`
+                        : `<a href="/api/files/${encoded}" class="w-full text-center bg-slate-800 hover:bg-cyan-500 hover:text-slate-950 text-cyan-400 text-xs font-bold py-2 rounded-lg transition" download>Télécharger</a>`;
+
                     card.innerHTML = `
                         <div>
                             ${getFilePreview(file)}
-                            <h3 class="text-sm font-medium text-slate-200 truncate mb-3" title="${file}">${file}</h3>
+                            <h3 class="text-sm font-medium text-slate-200 truncate mb-3" title="${escapeHtml(file)}">${escapeHtml(file)}</h3>
                         </div>
-                        <a href="/api/files/${encodeURIComponent(file)}" class="w-full text-center bg-slate-800 hover:bg-cyan-500 hover:text-slate-950 text-cyan-400 text-xs font-bold py-2 rounded-lg transition" download>Télécharger</a>
+                        ${actionButtons}
                     `;
                     grid.appendChild(card);
                 });
+
+                await loadTxtPreviews(files);
             } catch (error) {
                 console.error("Erreur chargement galerie", error);
             }
