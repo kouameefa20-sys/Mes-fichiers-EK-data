@@ -8,13 +8,16 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(origins = "*") // Permet d'accepter les requêtes depuis n'importe quel appareil
+@CrossOrigin(origins = "*")
 public class FileController {
 
     private final Path rootLocation = Paths.get("uploads");
@@ -27,12 +30,51 @@ public class FileController {
         }
     }
 
-    // 1. Uploader un fichier (Téléphone ou PC -> Serveur)
+    // 1. Uploader texte, fichier quelconque et jusqu'à 5 images en même temps
     @PostMapping("/upload")
-    public ResponseEntity<String> uploadFile(@RequestParam("file") MultipartFile file) {
+    public ResponseEntity<String> uploadMulti(
+            @RequestParam(value = "text", required = false) String text,
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "images", required = false) MultipartFile[] images) {
         try {
-            Files.copy(file.getInputStream(), this.rootLocation.resolve(file.getOriginalFilename()), StandardCopyOption.REPLACE_EXISTING);
-            return ResponseEntity.ok("Fichier transféré avec succès vers EK data !");
+            boolean auMoinsUnElement = false;
+
+            // Vérification de la limite de 5 images
+            if (images != null && images.length > 5) {
+                return ResponseEntity.badRequest().body("Erreur : Maximum 5 images autorisées en même temps.");
+            }
+
+            // A. Sauvegarde du texte dans un fichier .txt
+            if (text != null && !text.trim().isEmpty()) {
+                String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
+                String textFileName = "Note_" + timestamp + ".txt";
+                Files.writeString(this.rootLocation.resolve(textFileName), text, StandardCharsets.UTF_8);
+                auMoinsUnElement = true;
+            }
+
+            // B. Sauvegarde du fichier (tout format)
+            if (file != null && !file.isEmpty()) {
+                String originalName = Paths.get(file.getOriginalFilename()).getFileName().toString();
+                Files.copy(file.getInputStream(), this.rootLocation.resolve(originalName), StandardCopyOption.REPLACE_EXISTING);
+                auMoinsUnElement = true;
+            }
+
+            // C. Sauvegarde des images (jusqu'à 5)
+            if (images != null) {
+                for (MultipartFile img : images) {
+                    if (img != null && !img.isEmpty()) {
+                        String imgName = Paths.get(img.getOriginalFilename()).getFileName().toString();
+                        Files.copy(img.getInputStream(), this.rootLocation.resolve(imgName), StandardCopyOption.REPLACE_EXISTING);
+                        auMoinsUnElement = true;
+                    }
+                }
+            }
+
+            if (!auMoinsUnElement) {
+                return ResponseEntity.badRequest().body("Aucun texte, fichier ou image sélectionné.");
+            }
+
+            return ResponseEntity.ok("Transfert réussi vers EK data !");
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Erreur lors de l'upload : " + e.getMessage());
         }
